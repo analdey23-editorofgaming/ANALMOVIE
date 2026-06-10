@@ -1,0 +1,980 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Analmoviehd - Stream Your Favorites</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+    
+    <style>
+        :root {
+            --netflix-red: #E50914;
+            --netflix-black: #141414;
+        }
+
+        body {
+            background-color: var(--netflix-black);
+            color: #FFFFFF;
+            font-family: 'Inter', sans-serif;
+            overflow-x: hidden;
+        }
+
+        .hero-gradient {
+            background: linear-gradient(to top, var(--netflix-black) 0%, rgba(20, 20, 20, 0.8) 40%, rgba(20, 20, 20, 0.1) 80%, rgba(0, 0, 0, 0.6) 100%);
+        }
+
+        /* Aspect ratio sizing for responsive background video wrapper */
+        .video-container {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 100vw;
+            height: 56.25vw; /* 16:9 aspect ratio */
+            min-height: 100vh;
+            min-width: 177.77vh; /* 16:9 inverse aspect ratio */
+            transform: translate(-50%, -50%);
+            z-index: -1;
+            pointer-events: none;
+        }
+
+        /* Movie card card-overlay animation */
+        .movie-card .card-overlay {
+            opacity: 0;
+            transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+            background: linear-gradient(to top, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.7) 60%, rgba(0,0,0,0.2) 100%);
+        }
+
+        .movie-card:hover .card-overlay {
+            opacity: 1;
+        }
+
+        .modal-blur {
+            backdrop-filter: blur(12px);
+            background-color: rgba(0, 0, 0, 0.75);
+        }
+
+        /* Custom scrollbar styling */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #141414;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #333;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: var(--netflix-red);
+        }
+
+        /* Active nav line marker */
+        .nav-link {
+            position: relative;
+        }
+        .nav-link::after {
+            content: '';
+            position: absolute;
+            bottom: -6px;
+            left: 0;
+            width: 0%;
+            height: 2px;
+            background-color: var(--netflix-red);
+            transition: width 0.3s ease;
+        }
+        .nav-link.active::after {
+            width: 100%;
+        }
+
+        /* Notification toast animation */
+        @keyframes slideInUp {
+            from { transform: translateY(100px); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+        .animate-slideup {
+            animation: slideInUp 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+    </style>
+</head>
+<body class="selection:bg-red-600 selection:text-white">
+
+    <nav id="navbar" class="fixed top-0 w-full z-50 transition-all duration-500 px-6 py-4 flex items-center justify-between bg-transparent">
+        <div class="flex items-center gap-8">
+            <h1 class="text-red-600 font-black text-3xl tracking-tighter cursor-pointer hover:scale-105 transition duration-300" onclick="changeView('home')">
+                ANALMOVIEHD
+            </h1>
+            <div class="hidden md:flex gap-6 text-sm text-gray-300">
+                <button onclick="changeView('home')" class="hover:text-white transition nav-link active" id="nav-home">Home</button>
+                <button onclick="changeView('series')" class="hover:text-white transition nav-link" id="nav-series">Series</button>
+                <button onclick="changeView('movies')" class="hover:text-white transition nav-link" id="nav-movies">Movies</button>
+                <button onclick="changeView('mylist')" class="hover:text-white transition nav-link" id="nav-mylist">My List <span id="myListBadge" class="ml-1 bg-red-600 text-white text-xs px-1.5 py-0.5 rounded-full hidden">0</span></button>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-4">
+            <!-- Dynamic Search input -->
+            <div class="relative flex items-center bg-black/50 border border-white/20 rounded-full px-3 py-1.5 transition-all duration-300 focus-within:border-red-600 focus-within:ring-1 focus-within:ring-red-600">
+                <i class="fas fa-search text-gray-400 mr-2"></i>
+                <input type="text" id="searchInput" placeholder="Titles, genres..." class="bg-transparent outline-none text-xs w-28 sm:w-48 md:w-64 text-white placeholder-gray-400">
+                <button onclick="clearSearch()" id="clearSearchBtn" class="hidden text-gray-400 hover:text-white ml-1">
+                    <i class="fas fa-times-circle"></i>
+                </button>
+            </div>
+
+            <!-- Action buttons -->
+            <button onclick="toggleModal('addModal')" class="hover:text-red-500 text-gray-300 transition p-2 hover:bg-white/10 rounded-full" title="Add Content">
+                <i class="fas fa-plus text-lg"></i>
+            </button>
+
+            <!-- Authentication User Status / Login button -->
+            <div id="authContainer" class="relative">
+                <button onclick="toggleModal('authModal')" id="signInBtn" class="bg-red-600 px-4 py-1.5 rounded text-sm font-semibold hover:bg-red-700 transition shadow-lg shadow-red-600/25">
+                    Sign In
+                </button>
+                <!-- Logged In Dropdown (Hidden initially) -->
+                <div id="profileDropdown" class="hidden flex items-center gap-2 cursor-pointer group" onclick="toggleDropdown()">
+                    <img id="navbarAvatar" src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80" alt="Avatar" class="w-8 h-8 rounded-md border border-white/20 object-cover">
+                    <span id="navbarProfileName" class="hidden sm:inline text-sm font-semibold text-gray-200">User</span>
+                    <i class="fas fa-chevron-down text-xs text-gray-400 group-hover:text-white transition"></i>
+                    
+                    <!-- Dropdown Options -->
+                    <div id="dropdownMenu" class="absolute right-0 top-12 w-48 bg-[#141414] border border-white/10 rounded shadow-2xl py-2 hidden text-left text-sm z-50">
+                        <div class="px-4 py-2 border-b border-white/10">
+                            <p class="text-xs text-gray-400">Signed in as</p>
+                            <p id="dropdownProfileName" class="font-bold text-white truncate"></p>
+                        </div>
+                        <button onclick="changeView('mylist')" class="w-full text-left px-4 py-2 hover:bg-white/10 text-gray-300 hover:text-white transition flex items-center gap-2">
+                            <i class="fas fa-list text-xs"></i> My Watchlist
+                        </button>
+                        <button onclick="signout()" class="w-full text-left px-4 py-2 hover:bg-red-600 hover:text-white text-gray-300 transition flex items-center gap-2">
+                            <i class="fas fa-sign-out-alt text-xs"></i> Sign Out
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <header id="heroSection" class="relative h-screen w-full flex items-center overflow-hidden">
+        <div class="video-container">
+            <iframe id="heroVideo" class="w-full h-full scale-110" 
+                    src="https://youtu.be/eo0X8KVyP4o?si=K0CQOaz4L4mn3N7r" 
+                    frameborder="0" 
+                    allow="autoplay; encrypted-media" 
+                    allowfullscreen>
+            </iframe>
+        </div>
+        
+        <!-- Premium Fallback Poster in case connection or blockages occur -->
+        <div class="absolute inset-0 bg-cover bg-center -z-10" style="background-image: url('data:image/jpeg;base64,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');"></div>
+        <div class="absolute inset-0 hero-gradient"></div>
+
+        <!-- Hero Content Overlay -->
+        <div class="relative z-10 px-6 md:px-12 max-w-2xl space-y-4 md:space-y-6 pt-20">
+            <div class="flex items-center gap-2 text-xs md:text-sm font-bold text-red-500 uppercase tracking-widest">
+                <span class="bg-red-600 text-white text-[10px] px-1.5 py-0.5 rounded mr-2">SERIES</span>
+                <i class="fas fa-star mr-1"></i> Highly Anticipated Season
+            </div>
+            
+            <h2 class="text-5xl md:text-8xl font-black italic tracking-tighter drop-shadow-2xl uppercase">
+                FROM
+            </h2>
+            
+            <p class="text-sm md:text-lg font-medium text-gray-200 drop-shadow-lg leading-relaxed">
+                Unravel the terrifying mystery of a nightmare town in Middle America that traps everyone who enters. As the unwilling residents fight to keep a semblance of normalcy and search for a way out, they must also survive the threats of the surrounding forest – including the terrifying creatures that come out when the sun goes down.
+            </p>
+            
+            <div class="flex flex-wrap items-center gap-4 pt-4">
+                <!-- Action Buttons: Triggers simulated detail and playback -->
+                <button onclick="playMovie(2)" class="bg-white text-black px-8 py-3.5 rounded-md flex items-center gap-3 font-bold hover:bg-white/80 transition-all duration-300 transform active:scale-95 shadow-xl">
+                    <i class="fas fa-play text-lg"></i> Watch Trailer
+                </button>
+                <button onclick="openDetails(2)" class="bg-gray-500/50 text-white px-8 py-3.5 rounded-md flex items-center gap-3 font-bold hover:bg-gray-500/30 transition-all duration-300 backdrop-blur-md">
+                    <i class="fas fa-info-circle text-lg"></i> More Info
+                </button>
+                
+                <!-- Dynamic Mute controller via YT postMessage API -->
+                <button id="muteBtn" onclick="toggleMute()" class="w-12 h-12 border-2 border-white/40 rounded-full flex items-center justify-center hover:bg-white/10 transition duration-300" title="Toggle Sound">
+                    <i id="muteIcon" class="fas fa-volume-mute text-lg"></i>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="px-6 md:px-12 -mt-32 relative z-20 pb-32">
+        <!-- View Title with visual tag details -->
+        <div class="flex items-center justify-between mb-8 border-b border-white/10 pb-4">
+            <div class="flex items-center gap-3">
+                <h3 id="sectionTitle" class="text-2xl md:text-3xl font-black tracking-wide">Trending Now</h3>
+                <span id="contentCount" class="text-xs bg-white/10 text-gray-400 px-2.5 py-1 rounded-full font-bold"></span>
+            </div>
+            
+            <!-- Quick Sort options -->
+            <div class="flex items-center gap-2">
+                <label for="sortBy" class="text-xs text-gray-400 hidden sm:inline">Sort By:</label>
+                <select id="sortBy" onchange="sortData()" class="bg-[#222] border border-white/10 text-xs px-3 py-1.5 rounded text-white outline-none cursor-pointer focus:border-red-600">
+                    <option value="match">High Match Rating</option>
+                    <option value="title">A-Z Title</option>
+                    <option value="year">Newest First</option>
+                </select>
+            </div>
+        </div>
+
+        <!-- Primary Grid for streaming lists -->
+        <div id="movieGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-6">
+            <!-- Populated via renderMovies JS -->
+        </div>
+
+        <!-- Clean Empty State message panel -->
+        <div id="emptyState" class="hidden flex-col items-center justify-center text-center py-20 bg-white/[0.02] rounded-xl border border-dashed border-white/10 mt-6 px-4">
+            <div class="w-16 h-16 rounded-full bg-red-600/10 flex items-center justify-center text-red-500 text-2xl mb-4">
+                <i class="fas fa-film"></i>
+            </div>
+            <h4 class="text-lg font-bold">No Titles Found</h4>
+            <p class="text-sm text-gray-400 max-w-sm mt-1">We couldn't find any content fitting that description. Use the search to explore other titles or add some custom metadata!</p>
+            <button onclick="clearSearch(); changeView('home')" class="mt-4 bg-red-600 px-4 py-2 rounded text-xs font-bold hover:bg-red-700 transition">Reset Explorer</button>
+        </div>
+    </main>
+
+    <div id="detailModal" class="fixed inset-0 z-[100] hidden flex items-center justify-center p-4 modal-blur overflow-y-auto">
+        <div class="bg-[#181818] w-full max-w-4xl rounded-xl border border-white/10 shadow-2xl relative overflow-hidden my-8">
+            <!-- Modal Exit trigger -->
+            <button onclick="toggleModal('detailModal')" class="absolute top-4 right-4 text-white hover:text-red-500 bg-black/60 w-10 h-10 rounded-full flex items-center justify-center transition z-20">
+                <i class="fas fa-times text-lg"></i>
+            </button>
+            
+            <!-- Video preview panel inside modal details -->
+            <div class="relative aspect-video w-full bg-black">
+                <div id="detailPlayerContainer" class="w-full h-full">
+                    <!-- Dynamic trailer iframe or poster gets loaded here -->
+                </div>
+                <div class="absolute bottom-0 inset-x-0 h-24 bg-gradient-to-t from-[#181818] to-transparent pointer-events-none"></div>
+            </div>
+
+            <!-- Context layout -->
+            <div class="p-6 md:p-10 grid grid-cols-1 md:grid-cols-3 gap-8">
+                <!-- Left Details -->
+                <div class="md:col-span-2 space-y-4">
+                    <div class="flex flex-wrap items-center gap-3 text-sm">
+                        <span id="detailMatch" class="text-green-500 font-bold"></span>
+                        <span id="detailYear" class="text-gray-300 font-semibold"></span>
+                        <span id="detailAgeRating" class="border border-white/30 px-1.5 py-0.5 rounded text-[10px] text-gray-300 font-bold"></span>
+                        <span id="detailDuration" class="text-gray-400"></span>
+                        <span id="detailHD" class="border border-white/30 text-[10px] px-1 rounded text-white font-bold tracking-widest uppercase">Ultra HD</span>
+                    </div>
+
+                    <h3 id="detailTitle" class="text-3xl md:text-5xl font-black italic tracking-tighter uppercase">Title Name</h3>
+                    <p id="detailDesc" class="text-gray-300 text-sm md:text-base leading-relaxed">Detailed Summary</p>
+                    
+                    <div class="flex items-center gap-4 pt-2">
+                        <!-- Play action inside modal -->
+                        <button id="modalPlayBtn" class="bg-white text-black px-6 py-2.5 rounded font-bold hover:bg-gray-200 transition flex items-center gap-2">
+                            <i class="fas fa-play"></i> Play
+                        </button>
+                        <!-- My List Toggle inside modal -->
+                        <button id="modalListBtn" class="border border-white/40 hover:border-white w-12 h-12 rounded-full flex items-center justify-center hover:bg-white/10 transition">
+                            <i id="modalListIcon" class="fas fa-plus"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Right sidebar details -->
+                <div class="text-xs space-y-4 text-gray-300 border-t md:border-t-0 md:border-l border-white/10 pt-4 md:pt-0 md:pl-8">
+                    <div>
+                        <span class="text-gray-500">Cast:</span> <span id="detailCast" class="text-white hover:underline cursor-pointer"></span>
+                    </div>
+                    <div>
+                        <span class="text-gray-500">Genres:</span> <span id="detailGenre" class="text-white hover:underline cursor-pointer"></span>
+                    </div>
+                    <div>
+                        <span class="text-gray-500">Rating Status:</span> <span class="text-white">This program matches default safe-stream policies.</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="authModal" class="fixed inset-0 z-[100] hidden flex items-center justify-center p-4 modal-blur">
+        <div class="bg-black p-8 md:p-12 w-full max-w-md rounded-xl border border-white/10 shadow-2xl relative overflow-hidden">
+            <!-- Background accent glow -->
+            <div class="absolute -top-12 -right-12 w-32 h-32 bg-red-600/20 blur-3xl rounded-full"></div>
+
+            <button onclick="toggleModal('authModal')" class="absolute top-4 right-4 text-gray-400 hover:text-white"><i class="fas fa-times text-xl"></i></button>
+            
+            <!-- Auth flow state 1: Sign-In / Account creation -->
+            <div id="authLoginForm" class="block">
+                <h2 class="text-3xl font-black mb-2 tracking-tight">Sign In</h2>
+                <p class="text-xs text-gray-400 mb-6">Access watchlists, custom content manager and profile analytics.</p>
+                <form class="space-y-4" onsubmit="handleLoginSubmit(event)">
+                    <div>
+                        <input type="email" id="loginEmail" placeholder="Email" class="w-full bg-[#333] p-4 rounded outline-none focus:ring-2 ring-red-600 text-sm text-white" required>
+                    </div>
+                    <div>
+                        <input type="password" id="loginPass" placeholder="Password" class="w-full bg-[#333] p-4 rounded outline-none focus:ring-2 ring-red-600 text-sm text-white" required>
+                    </div>
+                    <button type="submit" class="w-full bg-red-600 py-3.5 rounded font-bold hover:bg-red-700 transition duration-300 shadow-lg shadow-red-600/10">Sign In</button>
+                </form>
+                <div class="flex items-center my-6">
+                    <div class="flex-1 h-px bg-gray-800"></div>
+                    <span class="px-3 text-xs text-gray-500 uppercase tracking-widest">Or login quickly with</span>
+                    <div class="flex-1 h-px bg-gray-800"></div>
+                </div>
+                <!-- Premium quick profile selection mocks -->
+                <div class="grid grid-cols-2 gap-3">
+                    <button onclick="quickProfileLogin('Sajal Dey', 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80')" class="bg-[#141414] hover:bg-[#222] p-3 rounded-lg border border-white/10 flex items-center gap-3 transition">
+                        <img src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80" class="w-8 h-8 rounded-md object-cover">
+                        <div class="text-left leading-none">
+                            <span class="text-xs block font-bold text-white">Sajal Dey</span>
+                            <span class="text-[10px] text-gray-400">Sajal Profile</span>
+                        </div>
+                    </button>
+                    <button onclick="quickProfileLogin('Guest User', 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100&auto=format&fit=crop&q=80')" class="bg-[#141414] hover:bg-[#222] p-3 rounded-lg border border-white/10 flex items-center gap-3 transition">
+                        <img src="https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100&auto=format&fit=crop&q=80" class="w-8 h-8 rounded-md object-cover">
+                        <div class="text-left leading-none">
+                            <span class="text-xs block font-bold text-white">Guest User</span>
+                            <span class="text-[10px] text-gray-400">Default Access</span>
+                        </div>
+                    </button>
+                </div>
+                <p class="mt-8 text-gray-500 text-sm text-center">New to Analmoviehd? <a href="#" onclick="showRegister()" class="text-white hover:underline font-bold">Register profiles here.</a></p>
+            </div>
+
+            <!-- Register Screen hidden by default -->
+            <div id="authRegisterForm" class="hidden">
+                <h2 class="text-3xl font-black mb-2 tracking-tight">Register</h2>
+                <p class="text-xs text-gray-400 mb-6">Create credentials to access global custom libraries.</p>
+                <form class="space-y-4" onsubmit="handleRegisterSubmit(event)">
+                    <div>
+                        <input type="text" id="regName" placeholder="Full Name" class="w-full bg-[#333] p-4 rounded outline-none focus:ring-2 ring-red-600 text-sm text-white" required>
+                    </div>
+                    <div>
+                        <input type="email" id="regEmail" placeholder="Email Address" class="w-full bg-[#333] p-4 rounded outline-none focus:ring-2 ring-red-600 text-sm text-white" required>
+                    </div>
+                    <div>
+                        <input type="password" id="regPass" placeholder="Password" class="w-full bg-[#333] p-4 rounded outline-none focus:ring-2 ring-red-600 text-sm text-white" required>
+                    </div>
+                    <button type="submit" class="w-full bg-red-600 py-3.5 rounded font-bold hover:bg-red-700 transition">Create Account</button>
+                </form>
+                <p class="mt-6 text-gray-500 text-sm text-center">Already have account? <a href="#" onclick="showLogin()" class="text-white hover:underline font-bold">Sign In here.</a></p>
+            </div>
+        </div>
+    </div>
+
+    <div id="addModal" class="fixed inset-0 z-[100] hidden flex items-center justify-center p-4 modal-blur">
+        <div class="bg-[#141414] p-8 w-full max-w-xl rounded-xl border border-white/10 shadow-2xl relative overflow-hidden">
+            <!-- Exit button -->
+            <button onclick="toggleModal('addModal')" class="absolute top-4 right-4 text-gray-400 hover:text-white"><i class="fas fa-times text-xl"></i></button>
+            
+            <h2 class="text-2xl font-black mb-2 tracking-tight">Add Global Video</h2>
+            <p class="text-xs text-gray-400 mb-6">Add trailers or feature films to local streaming cache dynamically.</p>
+            
+            <form id="addForm" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div class="flex flex-col gap-1">
+                    <label class="text-[10px] text-gray-400 uppercase tracking-wider font-bold">Content Title</label>
+                    <input type="text" id="titleInput" placeholder="Avengers: Doomsday" class="bg-[#222] p-3 rounded outline-none border border-transparent focus:border-red-600 text-sm" required>
+                </div>
+                
+                <div class="flex flex-col gap-1">
+                    <label class="text-[10px] text-gray-400 uppercase tracking-wider font-bold">Content Type</label>
+                    <select id="typeInput" class="bg-[#222] p-3 rounded outline-none border border-transparent focus:border-red-600 text-sm text-white">
+                        <option value="movie">Movie</option>
+                        <option value="series">Series</option>
+                    </select>
+                </div>
+
+                <div class="flex flex-col gap-1">
+                    <label class="text-[10px] text-gray-400 uppercase tracking-wider font-bold">Main Genre</label>
+                    <input type="text" id="genreInput" placeholder="Sci-Fi / Action" class="bg-[#222] p-3 rounded outline-none border border-transparent focus:border-red-600 text-sm" required>
+                </div>
+
+                <div class="flex flex-col gap-1">
+                    <label class="text-[10px] text-gray-400 uppercase tracking-wider font-bold">Release Year</label>
+                    <input type="number" id="yearInput" placeholder="2026" min="1900" max="2030" class="bg-[#222] p-3 rounded outline-none border border-transparent focus:border-red-600 text-sm" required>
+                </div>
+
+                <div class="flex flex-col gap-1 md:col-span-2">
+                    <label class="text-[10px] text-gray-400 uppercase tracking-wider font-bold">Image Cover URL</label>
+                    <input type="url" id="imageInput" placeholder="https://images.unsplash.com/..." class="bg-[#222] p-3 rounded outline-none border border-transparent focus:border-red-600 text-sm" required>
+                    <p class="text-[10px] text-gray-500">Provide direct image URLs or Unsplash IDs.</p>
+                </div>
+
+                <div class="flex flex-col gap-1 md:col-span-2">
+                    <label class="text-[10px] text-gray-400 uppercase tracking-wider font-bold">YouTube Trailer ID</label>
+                    <input type="text" id="trailerInput" placeholder="K_m77UrcvRE" class="bg-[#222] p-3 rounded outline-none border border-transparent focus:border-red-600 text-sm" required>
+                    <p class="text-[10px] text-gray-500">The characters at the end of YouTube URL (e.g., K_m77UrcvRE).</p>
+                </div>
+
+                <div class="flex flex-col gap-1 md:col-span-2">
+                    <label class="text-[10px] text-gray-400 uppercase tracking-wider font-bold">Story Description</label>
+                    <textarea id="descInput" placeholder="Introduce the synopsis, major tension drivers and general theme..." class="bg-[#222] p-3 rounded outline-none border border-transparent focus:border-red-600 text-sm" rows="3" required></textarea>
+                </div>
+
+                <button type="submit" class="md:col-span-2 bg-red-600 text-white py-3.5 rounded font-bold hover:bg-red-700 transition shadow-lg shadow-red-600/15 mt-2">
+                    Create Catalog Entry
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <div id="toastContainer" class="fixed bottom-6 right-6 z-[1000] flex flex-col gap-2 max-w-sm pointer-events-none">
+        <!-- Managed dynamically via pushNotification helper -->
+    </div>
+
+    <script>
+        const defaultMovies = [
+            { 
+                id: 1, 
+                title: "Avengers: Doomsday", 
+                type: "movie", 
+                genre: "Sci-Fi / Action", 
+                image: "https://images.unsplash.com/photo-1534447677768-be436bb09401?w=600&auto=format&fit=crop&q=80",
+                desc: "An incredible universe conflict rises again as Doctor Doom returns to reshape worlds in his dark vision.",
+                year: "2026",
+                match: "98%",
+                duration: "2h 45m",
+                cast: "Robert Downey Jr., Pedro Pascal, Vanessa Kirby",
+                rating: "PG-13",
+                trailer: "1X_Bf8v0LIs"
+            },
+            { 
+                id: 2, 
+                title: "From", 
+                type: "series", 
+                genre: "Horror / Mystery", 
+                image: "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=600&auto=format&fit=crop&q=80",
+                desc: "Mysterious unknown forces trap residents in a terrifying small town in Middle America from which there is no escape.",
+                year: "2024",
+                match: "99%",
+                duration: "3 Seasons",
+                cast: "Harold Perrineau, Catalina Sandino Moreno, Eion Bailey",
+                rating: "TV-MA",
+                trailer: "K_m77UrcvRE"
+            },
+            { 
+                id: 3, 
+                title: "If Wishes Could Kill", 
+                type: "series", 
+                genre: "Drama / Thriller", 
+                image: "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=600&auto=format&fit=crop&q=80",
+                desc: "When a nature researcher tracks ancient legends in hidden cave systems, dark psychological horrors come to life.",
+                year: "2025",
+                match: "92%",
+                duration: "1 Season",
+                cast: "Gideon Emery, Lauren Cohan, David Harbour",
+                rating: "TV-14",
+                trailer: "9M4Xo0i_C9g"
+            },
+            { 
+                id: 4, 
+                title: "The Boys", 
+                type: "series", 
+                genre: "Action / Sci-Fi", 
+                image: "https://images.unsplash.com/photo-1569003339405-ea396a5a8a90?w=600&auto=format&fit=crop&q=80",
+                desc: "A fun and irreverent take on what happens when superheroes abuse their superpowers rather than use them for good.",
+                year: "2024",
+                match: "97%",
+                duration: "4 Seasons",
+                cast: "Karl Urban, Jack Quaid, Antony Starr, Erin Moriarty",
+                rating: "TV-MA",
+                trailer: "170XWe0M0gI"
+            },
+            { 
+                id: 5, 
+                title: "Scream 7", 
+                type: "movie", 
+                genre: "Horror / Slasher", 
+                image: "https://images.unsplash.com/photo-1505635552518-3448ff116af3?w=600&auto=format&fit=crop&q=80",
+                desc: "The terrifying legacy of Ghostface continues to follow survivors into complex metropolitan cities.",
+                year: "2026",
+                match: "89%",
+                duration: "1h 55m",
+                cast: "Neve Campbell, Courteney Cox, Jenna Ortega",
+                rating: "R",
+                trailer: "Be8FmU0g9pA"
+            },
+            { 
+                id: 6, 
+                title: "Stranger Things", 
+                type: "series", 
+                genre: "Horror / Drama", 
+                image: "https://images.unsplash.com/photo-1508700115892-45ecd05ae2ad?w=600&auto=format&fit=crop&q=80",
+                desc: "When a young boy vanishes, a small town uncovers a mystery involving secret experiments, terrifying supernatural forces and one strange little girl.",
+                year: "2025",
+                match: "96%",
+                duration: "5 Seasons",
+                cast: "Millie Bobby Brown, Finn Wolfhard, Winona Ryder",
+                rating: "TV-14",
+                trailer: "b9EkMc79ZSU"
+            },
+            { 
+                id: 7, 
+                title: "Dhurandhar The Revenge", 
+                type: "movie", 
+                genre: "War / Drama", 
+                image: "https://images.unsplash.com/photo-1512428559087-560fa5ceab42?w=600&auto=format&fit=crop&q=80",
+                desc: "An epic battle-for-survival thriller setting historic empires in collision as blood and loyalty meet.",
+                year: "2023",
+                match: "85%",
+                duration: "2h 10m",
+                cast: "Ajay Devgn, Sanjay Dutt, Sonakshi Sinha",
+                rating: "PG-13",
+                trailer: "xK-O3Xz6Y_Q"
+            }
+        ];
+
+        // Core App Cache (Loaded from LocalStorage or Fallback)
+        let movies = JSON.parse(localStorage.getItem('analmoviehd_cache')) || defaultMovies;
+        let myWatchlist = JSON.parse(localStorage.getItem('analmoviehd_watchlist')) || [];
+        let currentUser = JSON.parse(localStorage.getItem('analmoviehd_user')) || null;
+
+        let currentView = 'home';
+        let searchQuery = '';
+        let isMuted = true;
+
+        function renderMovies() {
+            const grid = document.getElementById('movieGrid');
+            const emptyState = document.getElementById('emptyState');
+            grid.innerHTML = '';
+
+            let filtered = movies.filter(item => {
+                const matchesView = currentView === 'home' || 
+                                    (currentView === 'mylist' ? myWatchlist.includes(item.id) : item.type === currentView);
+                
+                const matchesSearch = item.title.toLowerCase().includes(searchQuery.toLowerCase()) || 
+                                      item.genre.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                                      (item.cast && item.cast.toLowerCase().includes(searchQuery.toLowerCase()));
+                return matchesView && matchesSearch;
+            });
+
+            // Sort dynamic values based on dropdown selection
+            const sortBy = document.getElementById('sortBy').value;
+            if (sortBy === 'title') {
+                filtered.sort((a, b) => a.title.localeCompare(b.title));
+            } else if (sortBy === 'year') {
+                filtered.sort((a, b) => parseInt(b.year) - parseInt(a.year));
+            } else {
+                // Default Match Match Rating Sorting
+                filtered.sort((a, b) => parseInt(b.match) - parseInt(a.match));
+            }
+
+            document.getElementById('contentCount').innerText = `${filtered.length} Title${filtered.length === 1 ? '' : 's'}`;
+
+            if (filtered.length === 0) {
+                grid.classList.add('hidden');
+                emptyState.classList.remove('hidden');
+                emptyState.classList.add('flex');
+            } else {
+                grid.classList.remove('hidden');
+                emptyState.classList.add('hidden');
+                emptyState.classList.remove('flex');
+            }
+
+            filtered.forEach(item => {
+                const inList = myWatchlist.includes(item.id);
+                const card = document.createElement('div');
+                card.className = 'movie-card relative group aspect-[2/3] overflow-hidden rounded-lg bg-[#222] shadow-xl transition-all duration-300 hover:scale-105 cursor-pointer border border-white/5';
+                
+                card.innerHTML = `
+                    <img src="${item.image}" class="w-full h-full object-cover" loading="lazy" onerror="this.onerror=null; this.src='https://placehold.co/400x600/141414/ffffff?text=${encodeURIComponent(item.title)}'">
+                    <div class="card-overlay absolute inset-0 flex flex-col justify-end p-4">
+                        <div class="text-[9px] text-red-500 font-extrabold tracking-widest uppercase mb-1">${item.genre}</div>
+                        <h4 class="font-bold text-base text-white line-clamp-1 mb-1">${item.title}</h4>
+                        
+                        <div class="flex items-center gap-2 text-[10px] text-gray-300 mb-3 font-semibold">
+                            <span class="text-green-400">${item.match || '90% Match'}</span>
+                            <span class="border border-white/40 px-1 rounded uppercase scale-90">${item.rating || 'PG-13'}</span>
+                            <span>${item.year}</span>
+                        </div>
+                        
+                        <div class="flex items-center justify-between gap-2 pt-1 border-t border-white/10">
+                            <div class="flex gap-2">
+                                <button onclick="event.stopPropagation(); playMovie(${item.id})" class="bg-white hover:bg-red-600 hover:text-white text-black rounded-full w-8 h-8 flex items-center justify-center transition-all duration-300 transform active:scale-90" title="Watch Trailer">
+                                    <i class="fas fa-play text-[10px]"></i>
+                                </button>
+                                <button onclick="event.stopPropagation(); toggleWatchlist(${item.id})" class="border border-white/50 hover:border-white rounded-full w-8 h-8 flex items-center justify-center transition-all duration-300" title="${inList ? 'Remove from My List' : 'Add to My List'}">
+                                    <i class="fas ${inList ? 'fa-check text-green-500' : 'fa-plus'} text-xs"></i>
+                                </button>
+                            </div>
+                            <button onclick="event.stopPropagation(); openDetails(${item.id})" class="bg-white/20 hover:bg-white/30 text-white rounded-full w-8 h-8 flex items-center justify-center transition" title="More Info">
+                                <i class="fas fa-info text-xs"></i>
+                            </button>
+                        </div>
+                    </div>
+                `;
+                grid.appendChild(card);
+            });
+        }
+
+        // Navigation state transition handler
+        function changeView(view) {
+            currentView = view;
+            
+            // Adjust header view for nested pages
+            const hero = document.getElementById('heroSection');
+            if (view === 'home') {
+                hero.style.display = 'flex';
+                document.getElementById('sectionTitle').innerText = 'Trending Now';
+            } else {
+                hero.style.display = 'none';
+                if (view === 'mylist') {
+                    document.getElementById('sectionTitle').innerText = 'My Watchlist';
+                } else if (view === 'series') {
+                    document.getElementById('sectionTitle').innerText = 'Explore TV Series';
+                } else {
+                    document.getElementById('sectionTitle').innerText = 'Blockbuster Movies';
+                }
+            }
+
+            // Sync navigation highlight classes
+            document.querySelectorAll('.nav-link').forEach(link => {
+                link.classList.remove('active', 'text-white', 'font-black');
+                link.classList.add('text-gray-300');
+            });
+            const activeNav = document.getElementById(`nav-${view}`);
+            if (activeNav) {
+                activeNav.classList.add('active', 'text-white', 'font-black');
+                activeNav.classList.remove('text-gray-300');
+            }
+
+            renderMovies();
+            updateListBadge();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        function openDetails(id) {
+            const item = movies.find(m => m.id === id);
+            if (!item) return;
+
+            // Fill text fields
+            document.getElementById('detailTitle').innerText = item.title;
+            document.getElementById('detailDesc').innerText = item.desc || "No extended synopsis has been written yet for this entry.";
+            document.getElementById('detailMatch').innerText = item.match || "92% Match";
+            document.getElementById('detailYear').innerText = item.year;
+            document.getElementById('detailAgeRating').innerText = item.rating || "PG-13";
+            document.getElementById('detailDuration').innerText = item.duration || "N/A";
+            document.getElementById('detailGenre').innerText = item.genre;
+            document.getElementById('detailCast').innerText = item.cast || "Unknown stars";
+
+            // Load interactive player embedding dynamically in details card header
+            const container = document.getElementById('detailPlayerContainer');
+            if (item.trailer) {
+                container.innerHTML = `
+                    <iframe class="w-full h-full" 
+                            src="https://www.youtube.com/embed/${item.trailer}?autoplay=1&mute=0&controls=1&showinfo=0&rel=0" 
+                            frameborder="0" 
+                            allow="autoplay; encrypted-media" 
+                            allowfullscreen>
+                    </iframe>`;
+            } else {
+                // Fallback image poster if trailer link is empty
+                container.innerHTML = `
+                    <div class="relative w-full h-full bg-cover bg-center flex items-end p-8" style="background-image: url('${item.image}')">
+                        <div class="absolute inset-0 bg-black/60"></div>
+                        <div class="relative z-10">
+                            <span class="bg-red-600 text-white text-[10px] px-2 py-0.5 rounded uppercase font-bold">No Preview Clip</span>
+                        </div>
+                    </div>`;
+            }
+
+            // Setup buttons
+            const playBtn = document.getElementById('modalPlayBtn');
+            playBtn.onclick = () => playMovie(item.id);
+
+            // Watchlist buttons state synchronizer
+            setupModalListButton(item.id);
+
+            toggleModal('detailModal');
+        }
+
+        // Synchronize list visual status in Modal
+        function setupModalListButton(id) {
+            const listBtn = document.getElementById('modalListBtn');
+            const listIcon = document.getElementById('modalListIcon');
+            const inList = myWatchlist.includes(id);
+
+            if (inList) {
+                listIcon.className = "fas fa-check text-green-500";
+                listBtn.title = "Remove from My Watchlist";
+            } else {
+                listIcon.className = "fas fa-plus";
+                listBtn.title = "Add to My Watchlist";
+            }
+
+            listBtn.onclick = () => {
+                toggleWatchlist(id);
+                setupModalListButton(id);
+            };
+        }
+
+        // Direct stream simulator inside fullscreen backdrop context
+        function playMovie(id) {
+            const item = movies.find(m => m.id === id);
+            if (!item) return;
+
+            toggleModal('detailModal'); // Clean any opening modal paths
+            
+            // Re-use detail modal configuration but explicitly target high-volume presentation
+            const container = document.getElementById('detailPlayerContainer');
+            document.getElementById('detailTitle').innerText = item.title;
+            document.getElementById('detailDesc').innerText = item.desc || "Starting direct theatrical stream preview...";
+            document.getElementById('detailMatch').innerText = item.match || "Interactive Match Score";
+            document.getElementById('detailYear').innerText = item.year;
+            document.getElementById('detailAgeRating').innerText = item.rating || "N/A";
+            document.getElementById('detailDuration').innerText = item.duration;
+            document.getElementById('detailGenre').innerText = item.genre;
+            document.getElementById('detailCast').innerText = item.cast || "Leading Artists";
+
+            container.innerHTML = `
+                <iframe class="w-full h-full" 
+                        src="https://www.youtube.com/embed/${item.trailer || 'dQw4w9WgXcQ'}?autoplay=1&controls=1&showinfo=0&rel=0&autoplay=1" 
+                        frameborder="0" 
+                        allow="autoplay; encrypted-media" 
+                        allowfullscreen>
+                </iframe>`;
+
+            setupModalListButton(item.id);
+            toggleModal('detailModal');
+            pushNotification(`Streaming: ${item.title}`, 'info');
+        }
+
+        // Watchlist manager core
+        function toggleWatchlist(id) {
+            const item = movies.find(m => m.id === id);
+            if (!item) return;
+
+            const index = myWatchlist.indexOf(id);
+            if (index > -1) {
+                myWatchlist.splice(index, 1);
+                pushNotification(`Removed "${item.title}" from My List`, 'error');
+            } else {
+                myWatchlist.push(id);
+                pushNotification(`Added "${item.title}" to My List!`, 'success');
+            }
+
+            localStorage.setItem('analmoviehd_watchlist', JSON.stringify(myWatchlist));
+            updateListBadge();
+            renderMovies();
+        }
+
+        function updateListBadge() {
+            const badge = document.getElementById('myListBadge');
+            badge.innerText = myWatchlist.length;
+            if (myWatchlist.length > 0) {
+                badge.classList.remove('hidden');
+            } else {
+                badge.classList.add('hidden');
+            }
+        }
+
+        function pushNotification(message, type = 'success') {
+            const container = document.getElementById('toastContainer');
+            const toast = document.createElement('div');
+            toast.className = 'animate-slideup pointer-events-auto bg-[#1a1a1a] border border-white/10 text-white rounded-lg p-4 flex items-center gap-3 shadow-2xl min-w-[280px]';
+            
+            let iconClass = 'fa-check-circle text-green-500';
+            if (type === 'error') {
+                iconClass = 'fa-exclamation-triangle text-red-500';
+            } else if (type === 'info') {
+                iconClass = 'fa-info-circle text-blue-400';
+            }
+
+            toast.innerHTML = `
+                <i class="fas ${iconClass} text-lg"></i>
+                <div class="flex-1 text-xs font-semibold leading-snug">${message}</div>
+                <button onclick="this.parentElement.remove()" class="text-gray-400 hover:text-white ml-2">
+                    <i class="fas fa-times text-xs"></i>
+                </button>
+            `;
+
+            container.appendChild(toast);
+            
+            // Auto dispose after 4 seconds
+            setTimeout(() => {
+                if (toast) toast.remove();
+            }, 4000);
+        }
+
+        // YouTube iframe mute command messaging helper
+        function toggleMute() {
+            const iframe = document.getElementById('heroVideo');
+            const icon = document.getElementById('muteIcon');
+            isMuted = !isMuted;
+            
+            // Interaction with YouTube API via postMessage
+            iframe.contentWindow.postMessage(JSON.stringify({
+                event: 'command',
+                func: isMuted ? 'mute' : 'unMute'
+            }), '*');
+
+            icon.className = isMuted ? 'fas fa-volume-mute text-lg' : 'fas fa-volume-up text-lg';
+            pushNotification(isMuted ? 'Hero theme muted' : 'Hero theme audio on', 'info');
+        }
+
+        // Generic toggle helper for modals
+        function toggleModal(id) {
+            const modal = document.getElementById(id);
+            modal.classList.toggle('hidden');
+
+            // If we are closing detail modal, wipe iframe embed code to stop audio play backing
+            if (id === 'detailModal' && modal.classList.contains('hidden')) {
+                document.getElementById('detailPlayerContainer').innerHTML = '';
+            }
+        }
+
+        function sortData() {
+            renderMovies();
+        }
+
+        function clearSearch() {
+            document.getElementById('searchInput').value = '';
+            searchQuery = '';
+            document.getElementById('clearSearchBtn').classList.add('hidden');
+            renderMovies();
+        }
+
+        // Dynamic key listeners
+        document.getElementById('searchInput').addEventListener('input', (e) => {
+            searchQuery = e.target.value;
+            const clearBtn = document.getElementById('clearSearchBtn');
+            if (searchQuery.trim().length > 0) {
+                clearBtn.classList.remove('hidden');
+            } else {
+                clearBtn.classList.add('hidden');
+            }
+            renderMovies();
+        });
+
+        function showRegister() {
+            document.getElementById('authLoginForm').classList.add('hidden');
+            document.getElementById('authRegisterForm').classList.remove('hidden');
+        }
+
+        function showLogin() {
+            document.getElementById('authRegisterForm').classList.add('hidden');
+            document.getElementById('authLoginForm').classList.remove('hidden');
+        }
+
+        function handleLoginSubmit(event) {
+            event.preventDefault();
+            const email = document.getElementById('loginEmail').value;
+            // Extract display handle from email address
+            const handle = email.substring(0, email.indexOf('@')) || 'User';
+            quickProfileLogin(handle, 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100&auto=format&fit=crop&q=80');
+        }
+
+        function handleRegisterSubmit(event) {
+            event.preventDefault();
+            const name = document.getElementById('regName').value;
+            quickProfileLogin(name, 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&auto=format&fit=crop&q=80');
+        }
+
+        function quickProfileLogin(name, avatarUrl) {
+            currentUser = { name, avatar: avatarUrl };
+            localStorage.setItem('analmoviehd_user', JSON.stringify(currentUser));
+            
+            // Update Navigation Status
+            updateAuthUI();
+            toggleModal('authModal');
+            pushNotification(`Welcome back, ${name}!`, 'success');
+        }
+
+        function signout() {
+            currentUser = null;
+            localStorage.removeItem('analmoviehd_user');
+            updateAuthUI();
+            pushNotification(`Signed out successfully`, 'info');
+        }
+
+        function updateAuthUI() {
+            const signInBtn = document.getElementById('signInBtn');
+            const profileDropdown = document.getElementById('profileDropdown');
+            const navbarProfileName = document.getElementById('navbarProfileName');
+            const dropdownProfileName = document.getElementById('dropdownProfileName');
+            const navbarAvatar = document.getElementById('navbarAvatar');
+
+            if (currentUser) {
+                signInBtn.classList.add('hidden');
+                profileDropdown.classList.remove('hidden');
+                navbarProfileName.innerText = currentUser.name;
+                dropdownProfileName.innerText = currentUser.name;
+                navbarAvatar.src = currentUser.avatar;
+            } else {
+                signInBtn.classList.remove('hidden');
+                profileDropdown.classList.add('hidden');
+            }
+        }
+
+        function toggleDropdown() {
+            const menu = document.getElementById('dropdownMenu');
+            menu.classList.toggle('hidden');
+        }
+
+        // Close auth drop down menus on click boundaries
+        window.addEventListener('click', (e) => {
+            const profileDropdown = document.getElementById('profileDropdown');
+            const menu = document.getElementById('dropdownMenu');
+            if (profileDropdown && !profileDropdown.contains(e.target)) {
+                menu.classList.add('hidden');
+            }
+        });
+
+        document.getElementById('addForm').addEventListener('submit', (e) => {
+            e.preventDefault();
+            
+            const title = document.getElementById('titleInput').value.trim();
+            const type = document.getElementById('typeInput').value;
+            const genre = document.getElementById('genreInput').value.trim();
+            const year = document.getElementById('yearInput').value;
+            const image = document.getElementById('imageInput').value.trim();
+            const trailer = document.getElementById('trailerInput').value.trim();
+            const desc = document.getElementById('descInput').value.trim();
+
+            const newItem = {
+                id: Date.now(), // Safe custom key identification
+                title,
+                type,
+                genre,
+                year,
+                image,
+                desc,
+                match: "95%",
+                duration: type === 'movie' ? '2h 10m' : '1 Season',
+                cast: "Dynamic community cast",
+                rating: "PG-13",
+                trailer
+            };
+
+            movies.unshift(newItem); // Place new additions on top for visibility
+            localStorage.setItem('analmoviehd_cache', JSON.stringify(movies));
+            
+            toggleModal('addModal');
+            renderMovies();
+            pushNotification(`Created Catalog entry "${title}"!`, 'success');
+            
+            e.target.reset();
+        });
+
+        // Sticky Navbar coloring changes during window scrolling
+        window.addEventListener('scroll', () => {
+            const nav = document.getElementById('navbar');
+            if (window.scrollY > 40) {
+                nav.classList.add('bg-[#141414]', 'shadow-2xl', 'backdrop-blur-md', 'py-3');
+                nav.classList.remove('bg-transparent', 'py-4');
+            } else {
+                nav.classList.add('bg-transparent', 'py-4');
+                nav.classList.remove('bg-[#141414]', 'shadow-2xl', 'backdrop-blur-md', 'py-3');
+            }
+        });
+
+        // Initialize state on render complete
+        window.onload = () => {
+            renderMovies();
+            updateListBadge();
+            updateAuthUI();
+        };
+    </script>
+</body>
+</html>
